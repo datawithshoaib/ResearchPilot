@@ -22,14 +22,11 @@ services:
         sync: false
       - key: TAVILY_API_KEY
         sync: false
-      # Supabase project URL, e.g. https://abcd1234.supabase.co
-      - key: SUPABASE_URL
+      # Neon pooled connection string; stores each user's report history.
+      - key: DATABASE_URL
         sync: false
-      # Server-only key used to save finished reports to each user's history.
-      - key: SUPABASE_SERVICE_ROLE_KEY
-        sync: false
-      # Only for projects still on the legacy HS256 JWT secret; leave empty otherwise.
-      - key: SUPABASE_JWT_SECRET
+      # Neon Auth URL, e.g. https://ep-xxx.neonauth.<region>.aws.neon.tech/neondb/auth
+      - key: NEON_AUTH_BASE_URL
         sync: false
       # Your Vercel production URL, e.g. https://researchpilot.vercel.app
       - key: CORS_ORIGINS

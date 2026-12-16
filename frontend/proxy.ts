@@ -1,10 +1,8 @@
-import type { NextRequest } from "next/server";
+import { auth } from "@/lib/auth/server";
 
-import { updateSession } from "@/lib/supabase/proxy";
-
-export async function proxy(request: NextRequest) {
-  return updateSession(request);
-}
+// Signed-out visitors are sent to /login. This is an optimistic check for navigation;
+// the API verifies the access token on every call.
+export default auth.middleware({ loginUrl: "/login" });
 
 export const config = {
   // Everything except static assets and image optimization.

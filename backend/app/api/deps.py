@@ -5,7 +5,7 @@ from typing import Annotated
 from fastapi import Depends, HTTPException, Query, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
-from app.core.auth import AuthError, AuthUser, SupabaseTokenVerifier
+from app.core.auth import AuthError, AuthUser, NeonAuthTokenVerifier
 from app.core.config import Settings, get_settings
 from app.services.research import ResearchService
 
@@ -26,19 +26,19 @@ def require_configured() -> Settings:
     return settings
 
 
-def get_token_verifier(request: Request) -> SupabaseTokenVerifier:
-    verifier: SupabaseTokenVerifier | None = request.app.state.token_verifier
+def get_token_verifier(request: Request) -> NeonAuthTokenVerifier:
+    verifier: NeonAuthTokenVerifier | None = request.app.state.token_verifier
     if verifier is None:
         raise HTTPException(
             status.HTTP_503_SERVICE_UNAVAILABLE,
-            "Sign-in is not configured on the server (missing SUPABASE_URL).",
+            "Sign-in is not configured on the server (missing NEON_AUTH_BASE_URL).",
         )
     return verifier
 
 
 # A plain `def`: the first JWKS fetch is blocking, so FastAPI runs it in a worker thread.
 def get_current_user(
-    verifier: Annotated[SupabaseTokenVerifier, Depends(get_token_verifier)],
+    verifier: Annotated[NeonAuthTokenVerifier, Depends(get_token_verifier)],
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
     access_token: Annotated[
         str | None,

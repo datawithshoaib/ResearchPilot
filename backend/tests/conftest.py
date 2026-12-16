@@ -9,20 +9,37 @@ import pytest
 
 os.environ.setdefault("GROQ_API_KEY", "test-groq-key")
 os.environ.setdefault("TAVILY_API_KEY", "test-tavily-key")
-os.environ["SUPABASE_URL"] = "https://test-project.supabase.co"
-os.environ["SUPABASE_SERVICE_ROLE_KEY"] = "test-service-role-key"
-# Tests mint legacy HS256 tokens so verification needs no network access.
-os.environ["SUPABASE_JWT_SECRET"] = "test-jwt-secret-that-is-long-enough-for-hs256"
+NEON_AUTH_ORIGIN = "https://ep-test.neonauth.c-1.us-east-2.aws.neon.tech"
+os.environ["NEON_AUTH_BASE_URL"] = f"{NEON_AUTH_ORIGIN}/neondb/auth"
+os.environ["DATABASE_URL"] = "postgresql://test:test@localhost:5432/test"
+
+import json  # noqa: E402
 
 import jwt  # noqa: E402
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 from langchain_core.messages import AIMessage  # noqa: E402
 
+from app.core import auth as auth_module  # noqa: E402
 from app.graph import nodes, tools  # noqa: E402
 from app.graph.models import Analyst, Perspectives, SearchQuery  # noqa: E402
 from app.main import create_app  # noqa: E402
 from app.services.reports import InMemoryReportStore  # noqa: E402
 from app.services.research import ResearchService  # noqa: E402
+
+# Tokens are signed with a local Ed25519 key, served by a fake JWKS so tests need no network.
+SIGNING_KEY = Ed25519PrivateKey.generate()
+
+
+class _FakeJWKS:
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        pass
+
+    def get_signing_key_from_jwt(self, token: str) -> jwt.PyJWK:
+        return jwt.PyJWK.from_dict(json.loads(jwt.algorithms.OKPAlgorithm.to_jwk(SIGNING_KEY.public_key())))
+
+
+auth_module.PyJWKClient = _FakeJWKS  # type: ignore[misc]
 
 USER_ID = "11111111-1111-1111-1111-111111111111"
 OTHER_USER_ID = "22222222-2222-2222-2222-222222222222"
@@ -33,14 +50,13 @@ def make_token(user_id: str = USER_ID, *, expires_in: int = 3600, **overrides: A
     claims = {
         "sub": user_id,
         "email": f"{user_id[:4]}@example.com",
-        "aud": "authenticated",
-        "iss": f"{os.environ['SUPABASE_URL']}/auth/v1",
+        "aud": NEON_AUTH_ORIGIN,
+        "iss": NEON_AUTH_ORIGIN,
         "iat": now,
         "exp": now + expires_in,
-        "role": "authenticated",
         **overrides,
     }
-    return jwt.encode(claims, os.environ["SUPABASE_JWT_SECRET"], algorithm="HS256")
+    return jwt.encode(claims, SIGNING_KEY, algorithm="EdDSA", headers={"kid": "test"})
 
 
 def auth_headers(user_id: str = USER_ID) -> dict[str, str]:

@@ -12,15 +12,13 @@ import { Label } from "@/components/ui/label";
 import { Segmented } from "@/components/ui/segmented";
 import { Separator } from "@/components/ui/separator";
 import { SpotlightCard } from "@/components/ui/spotlight-card";
-import { getSupabase } from "@/lib/supabase/client";
+import { authClient } from "@/lib/auth/client";
 
 type Mode = "sign-in" | "sign-up";
 type Pending = "email" | "google" | null;
 
 function callbackUrl(next: string) {
-  const url = new URL("/auth/callback", window.location.origin);
-  url.searchParams.set("next", next);
-  return url.toString();
+  return new URL(next, window.location.origin).toString();
 }
 
 function GoogleIcon() {
@@ -57,13 +55,14 @@ export function LoginForm({ next, initialError }: { next: string; initialError: 
   async function signInWithGoogle() {
     setError(null);
     setPending("google");
-    const { error: oauthError } = await getSupabase().auth.signInWithOAuth({
+    const { error: oauthError } = await authClient.signIn.social({
       provider: "google",
-      options: { redirectTo: callbackUrl(next) },
+      callbackURL: callbackUrl(next),
+      errorCallbackURL: new URL("/login", window.location.origin).toString(),
     });
     // On success the browser is already on its way to Google.
     if (oauthError) {
-      setError(oauthError.message);
+      setError(oauthError.message ?? "Google sign-in failed. Please try again.");
       setPending(null);
     }
   }
@@ -72,24 +71,23 @@ export function LoginForm({ next, initialError }: { next: string; initialError: 
     event.preventDefault();
     setError(null);
     setPending("email");
-    const supabase = getSupabase();
-
     try {
       if (mode === "sign-in") {
-        const { error: signInError } = await supabase.auth.signInWithPassword({ email, password });
-        if (signInError) throw signInError;
+        const { error: signInError } = await authClient.signIn.email({ email, password });
+        if (signInError) throw new Error(signInError.message ?? "Sign-in failed.");
         // Full navigation so the proxy sees the new session cookie.
         window.location.assign(next);
         return;
       }
 
-      const { data, error: signUpError } = await supabase.auth.signUp({
+      const { data, error: signUpError } = await authClient.signUp.email({
         email,
         password,
-        options: { emailRedirectTo: callbackUrl(next) },
+        name: email.split("@")[0],
+        callbackURL: callbackUrl(next),
       });
-      if (signUpError) throw signUpError;
-      if (data.session) {
+      if (signUpError) throw new Error(signUpError.message ?? "Sign-up failed.");
+      if (data?.token) {
         // Email confirmation is turned off for this project, so the user is already signed in.
         window.location.assign(next);
         return;

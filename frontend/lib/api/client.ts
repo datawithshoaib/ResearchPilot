@@ -1,5 +1,5 @@
 import { API_URL } from "@/lib/config";
-import { getSupabase } from "@/lib/supabase/client";
+import { accessToken } from "@/lib/auth/client";
 
 import type { Health, ResearchJob, StartResearchInput } from "./types";
 
@@ -21,12 +21,6 @@ export class ApiError extends Error {
   get isUnauthorized() {
     return this.status === 401;
   }
-}
-
-/** Current Supabase access token; supabase-js refreshes it when it is about to expire. */
-async function accessToken(): Promise<string | null> {
-  const { data } = await getSupabase().auth.getSession();
-  return data.session?.access_token ?? null;
 }
 
 type RequestOptions = RequestInit & { timeoutMs?: number };
@@ -62,6 +56,7 @@ async function request<T>(path: string, { timeoutMs = 20_000, ...init }: Request
     throw new ApiError(message, response.status);
   }
 
+  if (response.status === 204) return undefined as T;
   return (await response.json()) as T;
 }
 
@@ -75,6 +70,10 @@ export const api = {
   resumeResearch: (threadId: string, feedback?: string | null) =>
     post<ResearchJob>(`/api/research/${threadId}/resume`, { feedback: feedback?.trim() || null }),
   cancelResearch: (threadId: string) => post<ResearchJob>(`/api/research/${threadId}/cancel`),
+  listReports: <T>() => request<T>("/api/reports"),
+  getReport: <T>(threadId: string) => request<T>(`/api/reports/${encodeURIComponent(threadId)}`),
+  deleteReport: (threadId: string) =>
+    request<void>(`/api/reports/${encodeURIComponent(threadId)}`, { method: "DELETE" }),
   /** EventSource cannot send headers, so the token rides along as a query parameter. */
   streamUrl: async (threadId: string) => {
     const url = new URL(`${API_URL}/api/research/${threadId}/stream`);

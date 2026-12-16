@@ -10,23 +10,19 @@ from fastapi.middleware.gzip import GZipMiddleware
 
 from app import __version__
 from app.api.router import api_router
-from app.core.auth import SupabaseTokenVerifier
+from app.core.auth import NeonAuthTokenVerifier
 from app.core.config import Settings, get_settings
 from app.core.logging import configure_logging
-from app.services.reports import NullReportStore, ReportStore, SupabaseReportStore
+from app.services.reports import NullReportStore, PostgresReportStore, ReportStore
 from app.services.research import ResearchService
 
 logger = logging.getLogger(__name__)
 
 
 def _build_report_store(settings: Settings) -> ReportStore:
-    if settings.supabase_base_url and settings.supabase_service_role_key:
-        return SupabaseReportStore(
-            settings.supabase_base_url,
-            settings.supabase_service_role_key,
-            table=settings.supabase_reports_table,
-        )
-    logger.warning("SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY not set: reports will not be saved")
+    if settings.database_url:
+        return PostgresReportStore(settings.database_url)
+    logger.warning("DATABASE_URL not set: reports will not be saved")
     return NullReportStore()
 
 
@@ -36,7 +32,7 @@ def create_app(service: ResearchService | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        app.state.token_verifier = SupabaseTokenVerifier(settings) if settings.supabase_base_url else None
+        app.state.token_verifier = NeonAuthTokenVerifier(settings) if settings.neon_auth_base_url else None
         app.state.research_service = service or ResearchService(
             max_active_jobs=settings.max_active_jobs,
             job_ttl=timedelta(minutes=settings.job_ttl_minutes),
@@ -63,7 +59,7 @@ def create_app(service: ResearchService | None = None) -> FastAPI:
         allow_origins=settings.cors_origin_list,
         allow_origin_regex=settings.cors_origin_regex,
         allow_credentials=False,
-        allow_methods=["GET", "POST", "OPTIONS"],
+        allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
         allow_headers=["Authorization", "Content-Type"],
     )
     # SSE responses are excluded from gzip by Starlette, so streaming is unaffected.

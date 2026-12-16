@@ -131,7 +131,7 @@ def test_invalid_and_expired_tokens_are_rejected(client):
     expired = {"Authorization": f"Bearer {make_token(expires_in=-60)}"}
     assert client.post("/api/research", json=TOPIC, headers=expired).status_code == 401
 
-    wrong_audience = {"Authorization": f"Bearer {make_token(aud='anon')}"}
+    wrong_audience = {"Authorization": f"Bearer {make_token(aud='https://someone-else.example.com')}"}
     assert client.post("/api/research", json=TOPIC, headers=wrong_audience).status_code == 401
 
     garbage = {"Authorization": "Bearer not-a-jwt"}
@@ -197,3 +197,40 @@ def test_history_save_failure_does_not_fail_the_job(make_client):
 
     assert job["status"] == "completed"
     assert any("could not be saved" in event["message"] for event in job["activity"])
+
+
+def test_history_lists_gets_and_deletes_only_the_owners_reports(client, report_store):
+    import asyncio
+    from datetime import UTC, datetime
+
+    from conftest import OTHER_USER_ID, USER_ID, auth_headers
+
+    from app.services.reports import ReportRecord
+
+    def record(user_id: str, thread_id: str) -> ReportRecord:
+        now = datetime.now(UTC)
+        return ReportRecord(
+            user_id=user_id,
+            thread_id=thread_id,
+            topic=f"Topic {thread_id}",
+            analysts=[],
+            sources=[],
+            final_report="# Report",
+            created_at=now,
+            completed_at=now,
+        )
+
+    asyncio.run(report_store.save(record(USER_ID, "mine")))
+    asyncio.run(report_store.save(record(OTHER_USER_ID, "theirs")))
+
+    listed = client.get("/api/reports").json()
+    assert [r["thread_id"] for r in listed] == ["mine"]
+    assert "final_report" not in listed[0] and "user_id" not in listed[0]
+
+    assert client.get("/api/reports/mine").json()["final_report"] == "# Report"
+    assert client.get("/api/reports/theirs").status_code == 404
+    assert client.delete("/api/reports/theirs").status_code == 404
+    assert client.get("/api/reports/theirs", headers=auth_headers(OTHER_USER_ID)).status_code == 200
+
+    assert client.delete("/api/reports/mine").status_code == 204
+    assert client.get("/api/reports").json() == []

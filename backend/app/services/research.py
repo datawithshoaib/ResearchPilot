@@ -128,6 +128,10 @@ class ResearchService:
         self._max_concurrency = max_concurrency
 
     @property
+    def report_store(self) -> ReportStore:
+        return self._reports
+
+    @property
     def active_count(self) -> int:
         return sum(1 for job in self._jobs.values() if job.running)
 

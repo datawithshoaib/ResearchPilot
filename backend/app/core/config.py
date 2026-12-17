@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Literal
 
 from dotenv import load_dotenv
-from pydantic import AliasChoices, Field, field_validator
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # `backend/` — resolved so `.env` is found no matter where the process starts.
@@ -49,28 +49,20 @@ class Settings(BaseSettings):
     max_active_jobs: int = 4
     job_ttl_minutes: int = 180
 
-    # Supabase: verifies user access tokens and stores each user's report history.
-    # `SUPABASE_URL` is the project URL, e.g. https://abcd1234.supabase.co.
-    supabase_url: str | None = None
-    # Server-only secret used to write finished reports. Never expose it to the browser.
-    # Accepts the legacy service_role key or the newer `sb_secret_...` secret key.
-    supabase_service_role_key: str | None = Field(
-        default=None,
-        validation_alias=AliasChoices("SUPABASE_SERVICE_ROLE_KEY", "SUPABASE_SECRET_KEY"),
-    )
-    # Only needed for projects that still sign tokens with the legacy HS256 secret;
-    # projects on asymmetric signing keys are verified through the public JWKS.
-    supabase_jwt_secret: str | None = None
-    supabase_jwt_audience: str = "authenticated"
-    supabase_reports_table: str = "reports"
+    # Neon Postgres (pooled connection string) for each user's report history.
+    database_url: str | None = None
+    # Neon Auth (Managed Better Auth): access tokens are verified against its JWKS,
+    # which defaults to `<NEON_AUTH_BASE_URL>/.well-known/jwks.json`.
+    neon_auth_base_url: str | None = None
+    neon_auth_jwks_url: str | None = None
 
     @field_validator(
         "cors_origin_regex",
         "groq_api_key",
         "tavily_api_key",
-        "supabase_url",
-        "supabase_service_role_key",
-        "supabase_jwt_secret",
+        "database_url",
+        "neon_auth_base_url",
+        "neon_auth_jwks_url",
         mode="before",
     )
     @classmethod
@@ -83,8 +75,12 @@ class Settings(BaseSettings):
         return [origin.strip().rstrip("/") for origin in self.cors_origins.split(",") if origin.strip()]
 
     @property
-    def supabase_base_url(self) -> str | None:
-        return self.supabase_url.rstrip("/") if self.supabase_url else None
+    def neon_auth_jwks(self) -> str | None:
+        if self.neon_auth_jwks_url:
+            return self.neon_auth_jwks_url
+        if self.neon_auth_base_url:
+            return f"{self.neon_auth_base_url.rstrip('/')}/.well-known/jwks.json"
+        return None
 
     @property
     def missing_keys(self) -> list[str]:
@@ -93,8 +89,8 @@ class Settings(BaseSettings):
             for name, value in (
                 ("GROQ_API_KEY", self.groq_api_key),
                 ("TAVILY_API_KEY", self.tavily_api_key),
-                ("SUPABASE_URL", self.supabase_url),
-                ("SUPABASE_SERVICE_ROLE_KEY (or SUPABASE_SECRET_KEY)", self.supabase_service_role_key),
+                ("NEON_AUTH_BASE_URL", self.neon_auth_base_url),
+                ("DATABASE_URL", self.database_url),
             )
             if not value
         ]

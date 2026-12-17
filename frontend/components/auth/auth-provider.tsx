@@ -1,11 +1,12 @@
 "use client";
 
-import type { User } from "@supabase/supabase-js";
 import { useRouter } from "next/navigation";
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo } from "react";
 
+import { authClient } from "@/lib/auth/client";
 import { STORAGE_KEYS } from "@/lib/config";
-import { getSupabase } from "@/lib/supabase/client";
+
+type User = { id: string; email: string; name?: string | null; image?: string | null };
 
 type AuthContextValue = {
   user: User | null;
@@ -24,28 +25,18 @@ function clearLocalState() {
 }
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [user, setUser] = useState<User | null>(null);
-  const [loading, setLoading] = useState(true);
+  const { data, isPending } = authClient.useSession();
+  const user: User | null = data?.user ?? null;
+  const loading = isPending;
   const router = useRouter();
 
+  // Another tab signed out, or the session expired: clear this browser's leftovers.
   useEffect(() => {
-    const supabase = getSupabase();
-    // getUser() checks the session with Supabase instead of trusting the cookie.
-    void supabase.auth.getUser().then(({ data }) => {
-      setUser(data.user);
-      setLoading(false);
-    });
-
-    const { data } = supabase.auth.onAuthStateChange((event, session) => {
-      setUser(session?.user ?? null);
-      setLoading(false);
-      if (event === "SIGNED_OUT") clearLocalState();
-    });
-    return () => data.subscription.unsubscribe();
-  }, []);
+    if (!loading && !user) clearLocalState();
+  }, [loading, user]);
 
   const signOut = useCallback(async () => {
-    await getSupabase().auth.signOut();
+    await authClient.signOut();
     clearLocalState();
     // The proxy also runs on client navigations, so it sees the cleared cookie.
     router.replace("/login");
@@ -62,11 +53,10 @@ export function useAuth() {
   return context;
 }
 
-/** Display name and avatar from the Supabase user (Google fills these in). */
+/** Display name and avatar from the Neon Auth user (Google fills these in). */
 export function userProfile(user: User) {
-  const meta = user.user_metadata ?? {};
-  const name: string = meta.full_name ?? meta.name ?? user.email?.split("@")[0] ?? "Account";
-  const avatarUrl: string | undefined = meta.avatar_url ?? meta.picture;
+  const name: string = user.name || user.email?.split("@")[0] || "Account";
+  const avatarUrl: string | undefined = user.image ?? undefined;
   const initials = name
     .split(/[\s._-]+/)
     .filter(Boolean)

@@ -12,7 +12,7 @@ import {
   type StartResearchInput,
 } from "@/lib/api";
 import { STORAGE_KEYS } from "@/lib/config";
-import { getSupabase } from "@/lib/supabase/client";
+import { authClient } from "@/lib/auth/client";
 
 const MAX_ACTIVITY = 300;
 const POLL_INTERVAL_MS = 2_500;
@@ -54,10 +54,8 @@ export function useResearchJob() {
   /** The session expired or was revoked: send the user back through sign-in. */
   const redirectToLogin = useCallback(() => {
     toast.error("Your session has expired", { description: "Please sign in again." });
-    // Drop the local session first, or the proxy would bounce /login straight back.
-    void getSupabase()
-      .auth.signOut({ scope: "local" })
-      .finally(() => router.replace("/login"));
+    // Drop the session cookie first, or the proxy would bounce /login straight back.
+    void authClient.signOut().finally(() => router.replace("/login"));
   }, [router]);
 
   const applySnapshot = useCallback((next: ResearchJob, partial: boolean) => {

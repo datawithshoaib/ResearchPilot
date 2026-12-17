@@ -1,9 +1,15 @@
 import type { NextRequest } from "next/server";
+import { getAuth } from "@/lib/auth/server";
 
-import { updateSession } from "@/lib/supabase/proxy";
+type Middleware = ReturnType<ReturnType<typeof getAuth>["middleware"]>;
 
-export async function proxy(request: NextRequest) {
-  return updateSession(request);
+let middleware: Middleware | undefined;
+
+// Signed-out visitors are sent to /login. This is an optimistic check for navigation;
+// the API verifies the access token on every call.
+export default function proxy(request: NextRequest) {
+  middleware ??= getAuth().middleware({ loginUrl: "/login" });
+  return middleware(request);
 }
 
 export const config = {

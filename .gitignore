@@ -25,3 +25,6 @@ next-env.d.ts
 # OS / editors
 .DS_Store
 Thumbs.db
+
+# Neon project link (local)
+.neon
